@@ -4,7 +4,7 @@
  * From CodeCrafters.io build-your-own-sqlite (TypeScript)
  */
 
-import { open } from 'fs/promises';
+import { open, type FileHandle } from 'fs/promises';
 import { constants } from 'fs';
 import { handleDbInfo } from './commands/dbinfo.js';
 import { handleTables } from './commands/tables.js';
@@ -19,7 +19,7 @@ if (!databaseFilePath || !command) {
     process.exit(1);
 }
 
-let databaseFileHandler;
+let databaseFileHandler: FileHandle;
 try {
     databaseFileHandler = await open(databaseFilePath, constants.O_RDONLY);
 } catch {
