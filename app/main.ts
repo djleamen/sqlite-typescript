@@ -4,7 +4,7 @@
  * From CodeCrafters.io build-your-own-sqlite (TypeScript)
  */
 
-import { open } from 'fs/promises';
+import { open, type FileHandle } from 'fs/promises';
 import { constants } from 'fs';
 import { handleDbInfo } from './commands/dbinfo.js';
 import { handleTables } from './commands/tables.js';
@@ -13,7 +13,19 @@ import { handleSelectCount, handleSelect } from './commands/select.js';
 const args = process.argv;
 const databaseFilePath: string = args[2]
 const command: string = args[3];
-const databaseFileHandler = await open(databaseFilePath, constants.O_RDONLY);
+
+if (!databaseFilePath || !command) {
+    console.error("Usage: ./your_program.sh <database path> <command>");
+    process.exit(1);
+}
+
+let databaseFileHandler: FileHandle;
+try {
+    databaseFileHandler = await open(databaseFilePath, constants.O_RDONLY);
+} catch {
+    console.error(`Error: unable to open database file '${databaseFilePath}'`);
+    process.exit(1);
+}
 
 try {
     if (command === ".dbinfo") {
@@ -39,6 +51,10 @@ try {
     } else {
         throw new Error(`Unknown command ${command}`);
     }
+} catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`Error: ${message}`);
+    process.exitCode = 1;
 } finally {
     await databaseFileHandler.close();
 }
