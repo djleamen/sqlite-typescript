@@ -57,15 +57,20 @@ async function scanIndexRecursive(fileHandler: FileHandle, pageSize: number, pag
             const leftChildPage = new DataView(cellBuffer.buffer).getUint32(0, false);
             
             // Parse the key (first indexed value) from this interior cell
-            const { indexedValue: keyValue } = parseIndexEntry(cellBuffer, 4); // Skip 4-byte left child pointer
-            
+            const { indexedValue: keyValue, rowid } = parseIndexEntry(cellBuffer, 4); // Skip 4-byte left child pointer
+
             // Compare key with search value
             // The left child contains all entries < keyValue
             // If searchValue <= keyValue, we need to check left child
             if (searchValue <= keyValue) {
                 await scanIndexRecursive(fileHandler, pageSize, leftChildPage, searchValue, rowids);
             }
-            
+
+            // Interior cells hold real index entries too, so collect matches here
+            if (keyValue === searchValue && rowid !== null) {
+                rowids.push(rowid);
+            }
+
             // If we've seen a key greater than searchValue, we can stop
             if (searchValue < keyValue) {
                 foundGreaterKey = true;

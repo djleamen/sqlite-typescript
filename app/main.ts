@@ -13,7 +13,19 @@ import { handleSelectCount, handleSelect } from './commands/select.js';
 const args = process.argv;
 const databaseFilePath: string = args[2]
 const command: string = args[3];
-const databaseFileHandler = await open(databaseFilePath, constants.O_RDONLY);
+
+if (!databaseFilePath || !command) {
+    console.error("Usage: ./your_program.sh <database path> <command>");
+    process.exit(1);
+}
+
+let databaseFileHandler;
+try {
+    databaseFileHandler = await open(databaseFilePath, constants.O_RDONLY);
+} catch {
+    console.error(`Error: unable to open database file '${databaseFilePath}'`);
+    process.exit(1);
+}
 
 try {
     if (command === ".dbinfo") {
@@ -39,6 +51,10 @@ try {
     } else {
         throw new Error(`Unknown command ${command}`);
     }
+} catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`Error: ${message}`);
+    process.exitCode = 1;
 } finally {
     await databaseFileHandler.close();
 }
