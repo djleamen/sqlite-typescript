@@ -4,57 +4,51 @@
  * From CodeCrafters.io build-your-own-sqlite (TypeScript)
  */
 
-import { open, type FileHandle } from 'fs/promises';
-import { constants } from 'fs';
-import { handleDbInfo } from './commands/dbinfo.js';
-import { handleTables } from './commands/tables.js';
-import { handleSelectCount, handleSelect } from './commands/select.js';
+import { Pager } from './database/pager.js';
+import { readSchema } from './database/schema.js';
+import { runSelect } from './query.js';
+import { parseSelect } from './sql/select.js';
 
-const args = process.argv;
-const databaseFilePath: string = args[2]
-const command: string = args[3];
+const OUTPUT_CHUNK = 64 * 1024;
 
-if (!databaseFilePath || !command) {
-    console.error("Usage: ./your_program.sh <database path> <command>");
-    process.exit(1);
-}
-
-let databaseFileHandler: FileHandle;
-try {
-    databaseFileHandler = await open(databaseFilePath, constants.O_RDONLY);
-} catch {
-    console.error(`Error: unable to open database file '${databaseFilePath}'`);
-    process.exit(1);
-}
-
-try {
-    if (command === ".dbinfo") {
-        await handleDbInfo(databaseFileHandler);
-    } else if (command === ".tables") {
-        await handleTables(databaseFileHandler);
-    } else if (command.toUpperCase().startsWith("SELECT COUNT(*) FROM")) {
-        const tableName = command.split(' ').pop()!;
-        
-        // Read page size
-        const headerBuffer = new Uint8Array(100);
-        await databaseFileHandler.read(headerBuffer, 0, 100, 0);
-        const pageSize = new DataView(headerBuffer.buffer).getUint16(16);
-        
-        await handleSelectCount(databaseFileHandler, pageSize, tableName);
-    } else if (command.toUpperCase().startsWith("SELECT") && !command.toUpperCase().includes("COUNT(*)")) {
-        // Read page size
-        const headerBuffer = new Uint8Array(100);
-        await databaseFileHandler.read(headerBuffer, 0, 100, 0);
-        const pageSize = new DataView(headerBuffer.buffer).getUint16(16);
-        
-        await handleSelect(databaseFileHandler, pageSize, command);
+function* run(pager: Pager, command: string): Generator<string> {
+    if (command === '.dbinfo') {
+        yield `database page size: ${pager.pageSize}`;
+        yield `number of tables: ${readSchema(pager).filter(entry => entry.type === 'table').length}`;
+    } else if (command === '.tables') {
+        // Like the sqlite3 shell, include views and leave out internal tables.
+        yield readSchema(pager)
+            .filter(({ type, name }) => (type === 'table' || type === 'view') && !name.startsWith('sqlite_'))
+            .map(entry => entry.name).sort(pager.compareText).join(' ');
+    } else if (command.startsWith('.')) {
+        throw new Error(`unknown command '${command}'`);
     } else {
-        throw new Error(`Unknown command ${command}`);
+        yield* runSelect(pager, parseSelect(command));
     }
+}
+
+const [path, command] = process.argv.slice(2);
+if (!path || !command) {
+    console.error('Usage: ./your_program.sh <database path> <command>');
+    process.exit(1);
+}
+
+// The reader of a pipe can stop early, for example "head".
+process.stdout.on('error', () => process.exit(0));
+
+try {
+    const pager = new Pager(path);
+    let output = '';
+    for (const line of run(pager, command)) {
+        output += line + '\n';
+        if (output.length >= OUTPUT_CHUNK) {
+            process.stdout.write(output);
+            output = '';
+        }
+    }
+    process.stdout.write(output);
+    pager.close();
 } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`Error: ${message}`);
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
-} finally {
-    await databaseFileHandler.close();
 }
